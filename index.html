@@ -28,7 +28,7 @@ p{margin:6px 0 14px;font-size:18px}
 .m-mix{background:linear-gradient(135deg,#ff5d73,#ffa31a 55%,#19b8a6)}
 .btn{display:block;width:100%;font:inherit;font-weight:700;font-size:22px;padding:13px;margin:12px 0;border:4px solid var(--white);border-radius:20px;background:#ffd23f;color:var(--ink);box-shadow:0 6px 0 var(--shadow);cursor:pointer}
 .btn.alt{background:#7dffb3}
-.top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;font-size:18px;margin:6px 100px 10px 0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;font-size:18px;margin:6px 0 10px}
 .back{font:inherit;font-weight:700;font-size:16px;padding:6px 12px;border:3px solid var(--white);border-radius:14px;background:rgba(255,255,255,.22);color:var(--white);cursor:pointer}
 .sub{font-weight:700;font-size:17px;margin:0 0 8px}
 .tm{display:flex;align-items:baseline;justify-content:center;gap:6px;margin:4px auto 10px;width:fit-content;min-width:150px;padding:4px 18px 6px;border:4px solid var(--white);border-radius:26px;background:rgba(255,255,255,.22);box-shadow:0 6px 0 var(--shadow)}
@@ -54,10 +54,10 @@ p{margin:6px 0 14px;font-size:18px}
 @keyframes floaty{0%,100%{transform:translateY(0) rotate(-8deg)}50%{transform:translateY(-18px) rotate(8deg) scale(1.08)}}
 @media (prefers-reduced-motion:reduce){.float{animation:none}}
 .conf{position:fixed;pointer-events:none;z-index:50;line-height:1}
-#snd,#sfxb{position:absolute;z-index:5;top:0;width:42px;height:42px;border-radius:50%;border:3px solid var(--white);background:rgba(255,255,255,.2);font-size:20px;cursor:pointer;padding:0}
-#snd{right:0}
-#sfxb{right:48px}
-.lang{position:absolute;z-index:5;top:0;left:0;height:42px;padding:0 14px;border-radius:21px;border:3px solid var(--white);background:rgba(255,255,255,.2);color:var(--white);font:inherit;font-weight:700;font-size:16px;cursor:pointer}
+.gear{position:absolute;z-index:5;top:0;right:0;width:46px;height:46px;border-radius:50%;border:3px solid var(--white);background:rgba(255,255,255,.22);font-size:22px;padding:0;cursor:pointer}
+.sec{background:rgba(255,255,255,.18);border:3px solid var(--white);border-radius:20px;padding:10px 12px 12px;margin:12px 0}
+.sec h3{margin:0 0 8px;font-size:18px;text-shadow:0 2px 0 var(--shadow)}
+input[type=range]{width:100%;height:34px;accent-color:#ffd23f}
 .lvl{display:inline-block;margin:8px 0 2px;padding:4px 14px;border:3px solid var(--white);border-radius:18px;background:rgba(255,255,255,.22);font-weight:700;font-size:18px}
 .pills{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin:0 0 6px;font-weight:700;font-size:16px}
 .pill{font:inherit;font-weight:700;font-size:18px;min-width:48px;padding:5px 12px;border:3px solid var(--white);border-radius:16px;background:rgba(255,255,255,.2);color:var(--white);cursor:pointer}
@@ -72,14 +72,16 @@ p{margin:6px 0 14px;font-size:18px}
 </style>
 </head>
 <body>
-<div id="app"><button id="snd" onclick="toggleMusic()" aria-label="Music on or off">🎵</button><button id="sfxb" onclick="toggleSfx()" aria-label="Sound effects on or off">🔔</button><div id="view"></div></div>
+<div id="app"><div id="view"></div></div>
 <script>
 try{Telegram.WebApp.ready();Telegram.WebApp.expand();}catch(e){}
 document.addEventListener('touchmove',function(e){if(e.touches.length>1)e.preventDefault();},{passive:false});
 document.addEventListener('gesturestart',function(e){e.preventDefault();});
 
 /* ===== Sound: all made by the browser, no files needed ===== */
-var ctx=null, musicOn=true, sfxOn=true, timer=null, step=0, noiseBuf=null;
+var ctx=null, timer=null, step=0, noiseBuf=null, master=null, musicG=null, sfxG=null, outNode=null;
+function volGain(v){return v/100*3;}
+function applyVolumes(){if(!ctx)return;musicG.gain.value=volGain(prefs.musicVol);sfxG.gain.value=volGain(prefs.sfxVol);}
 var STEP_MS=210;
 var bass=[130.8,110,87.3,98];
 var chords=[[261.6,329.6,392],[220,261.6,329.6],[174.6,220,261.6],[196,246.9,293.7]];
@@ -92,32 +94,38 @@ var mel=[
 function initAudio(){
   if(!ctx){
     try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch(e){return;}
+    master=ctx.createGain();musicG=ctx.createGain();sfxG=ctx.createGain();
+    var comp=ctx.createDynamicsCompressor();
+    musicG.connect(master);sfxG.connect(master);master.connect(comp);comp.connect(ctx.destination);
+    applyVolumes();
     noiseBuf=ctx.createBuffer(1,ctx.sampleRate*0.2,ctx.sampleRate);
     var d=noiseBuf.getChannelData(0);for(var i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   }
   if(ctx.state==='suspended')ctx.resume();
-  if(musicOn&&!timer)timer=setInterval(tick,STEP_MS);
+  applyVolumes();
+  if(prefs.musicVol>0&&!timer)timer=setInterval(tick,STEP_MS);
 }
 function tone(f,t,dur,type,vol){
   var o=ctx.createOscillator(),g=ctx.createGain();
   o.type=type;o.frequency.value=f;
   g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
-  o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+dur+0.02);
+  o.connect(g);g.connect(outNode);o.start(t);o.stop(t+dur+0.02);
 }
 function kick(t){
   var o=ctx.createOscillator(),g=ctx.createGain();
   o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(40,t+0.15);
   g.gain.setValueAtTime(0.22,t);g.gain.exponentialRampToValueAtTime(0.0001,t+0.18);
-  o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+0.2);
+  o.connect(g);g.connect(outNode);o.start(t);o.stop(t+0.2);
 }
 function hat(t,vol,len){
   var s=ctx.createBufferSource(),g=ctx.createGain(),f=ctx.createBiquadFilter();
   s.buffer=noiseBuf;f.type='highpass';f.frequency.value=7000;
   g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+len);
-  s.connect(f);f.connect(g);g.connect(ctx.destination);s.start(t);s.stop(t+len+0.02);
+  s.connect(f);f.connect(g);g.connect(outNode);s.start(t);s.stop(t+len+0.02);
 }
 function tick(){
-  if(!ctx||!musicOn)return;
+  if(!ctx||prefs.musicVol<=0)return;
+  outNode=musicG;
   var t=ctx.currentTime+0.02;
   var s=step%32, bar=Math.floor(s/8), i=s%8;
   tone(mel[bar][i],t,0.22,'square',0.035);
@@ -128,21 +136,20 @@ function tick(){
   if(i%2===0)tone(chords[bar][(i/2)%3],t,0.2,'sine',0.045);
   step++;
 }
-function updateSndButtons(){
-  document.getElementById('snd').textContent=musicOn?'🎵':'🔇';
-  document.getElementById('sfxb').textContent=sfxOn?'🔔':'🔕';
+function setMusicVol(v){
+  prefs.musicVol=+v;savePrefs();
+  var l=document.getElementById('mv');if(l)l.textContent=v+'%';
+  initAudio();applyVolumes();
+  if(prefs.musicVol<=0&&timer){clearInterval(timer);timer=null;}
 }
-function toggleMusic(){
-  musicOn=!musicOn;prefs.music=musicOn;savePrefs();updateSndButtons();
-  if(musicOn)initAudio();
-  else if(timer){clearInterval(timer);timer=null;}
-}
-function toggleSfx(){
-  sfxOn=!sfxOn;prefs.sfx=sfxOn;savePrefs();updateSndButtons();
-  if(sfxOn)initAudio();
+function setSfxVol(v){
+  prefs.sfxVol=+v;savePrefs();
+  var l=document.getElementById('sv');if(l)l.textContent=v+'%';
+  initAudio();applyVolumes();
 }
 function sfx(ok){
-  if(!sfxOn||!ctx)return;
+  if(!ctx||prefs.sfxVol<=0)return;
+  outNode=sfxG;
   var t=ctx.currentTime;
   if(ok){tone(784,t,0.14,'square',0.09);tone(1047,t+0.11,0.14,'square',0.09);tone(1319,t+0.22,0.3,'square',0.09);}
   else{tone(220,t,0.22,'sawtooth',0.09);tone(150,t+0.18,0.35,'sawtooth',0.09);}
@@ -177,7 +184,7 @@ function pauseMusic(){
   try{if(ctx&&ctx.state==='running')ctx.suspend();}catch(e){}
 }
 function resumeMusic(){
-  if(ctx&&musicOn){try{ctx.resume();}catch(e){} if(!timer)timer=setInterval(tick,STEP_MS);}
+  if(ctx&&prefs.musicVol>0){try{ctx.resume();}catch(e){} if(!timer)timer=setInterval(tick,STEP_MS);}
 }
 document.addEventListener('visibilitychange',function(){document.hidden?pauseMusic():resumeMusic();});
 window.addEventListener('pagehide',pauseMusic);
@@ -223,10 +230,10 @@ function applyTheme(id){
 }
 
 /* ===== Settings saved on the phone ===== */
-var prefs={lang:'en',time:30,music:true,sfx:true,theme:'math'};
-try{var pv=JSON.parse(localStorage.getItem('nq_prefs')||'null');if(pv){prefs.lang=pv.lang==='ml'?'ml':'en';prefs.time=[15,30,60].indexOf(pv.time)>=0?pv.time:30;prefs.music=pv.music!==false;prefs.sfx=pv.sfx!==false;if(typeof pv.theme==='string')prefs.theme=pv.theme;}}catch(e){}
+var prefs={lang:'en',time:30,musicVol:60,sfxVol:60,theme:'math'};
+try{var pv=JSON.parse(localStorage.getItem('nq_prefs')||'null');if(pv){prefs.lang=pv.lang==='ml'?'ml':'en';prefs.time=[15,30,60].indexOf(pv.time)>=0?pv.time:30;if(typeof pv.musicVol==='number')prefs.musicVol=Math.max(0,Math.min(100,pv.musicVol));if(typeof pv.sfxVol==='number')prefs.sfxVol=Math.max(0,Math.min(100,pv.sfxVol));if(typeof pv.theme==='string')prefs.theme=pv.theme;}}catch(e){}
 function savePrefs(){try{localStorage.setItem('nq_prefs',JSON.stringify(prefs));}catch(e){}}
-musicOn=prefs.music;sfxOn=prefs.sfx;updateSndButtons();applyTheme(prefs.theme);
+applyTheme(prefs.theme);
 
 /* ===== Texts: English and Malayalam ===== */
 var lang=prefs.lang;
@@ -236,7 +243,7 @@ var I18N={
   mul:'Multiplication',mulS:'Learn your tables',div:'Division',divS:'Share equally',
   mix:'Mixed',mixS:'All kinds of questions',menu:'🏠 Menu',best:'Best',sec:'sec',
   congrats:'Congrats! 🎉',right:'Right answer: ',timeup:"Time's up! Answer: ",
-  streak:'Streak',timer:'Time per question',theme:'Theme',
+  streak:'Streak',timer:'Time per question',theme:'Theme',settings:'Settings',back:'← Back',language:'Language',music:'Music',effects:'Sound effects',
   lv:['Beginner','Smart','Genius','Champion'],
   share:function(n){return 'I scored '+n+' in Number Quiz! 🏆 Try it:';}},
  ml:{title:'നമ്പർ ക്വിസ്',pick:'ഒരു ഗെയിം തിരഞ്ഞെടുത്ത് കളി തുടങ്ങൂ!',
@@ -244,14 +251,14 @@ var I18N={
   mul:'ഗുണനം',mulS:'ഗുണനപ്പട്ടിക പഠിക്കാം',div:'ഹരണം',divS:'തുല്യമായി പങ്കിടാം',
   mix:'മിക്സഡ്',mixS:'എല്ലാ തരം ചോദ്യങ്ങളും',menu:'🏠 മെനു',best:'മികച്ചത്',sec:'സെക്കൻഡ്',
   congrats:'അഭിനന്ദനങ്ങൾ! 🎉',right:'ശരിയുത്തരം: ',timeup:'സമയം കഴിഞ്ഞു! ഉത്തരം: ',
-  streak:'തുടർച്ച',timer:'ഓരോ ചോദ്യത്തിനും സമയം',theme:'തീം',
+  streak:'തുടർച്ച',timer:'ഓരോ ചോദ്യത്തിനും സമയം',theme:'തീം',settings:'സെറ്റിങ്സ്',back:'← തിരികെ',language:'ഭാഷ',music:'മ്യൂസിക്',effects:'ശബ്ദങ്ങൾ',
   lv:['തുടക്കക്കാരൻ','മിടുക്കൻ','ജീനിയസ്','ചാമ്പ്യൻ'],
   share:function(n){return 'നമ്പർ ക്വിസിൽ എനിക്ക് '+n+' സ്കോർ കിട്ടി! 🏆 ഒന്ന് കളിച്ചുനോക്കൂ:';}}
 };
 function T(k){return I18N[lang][k];}
-function toggleLang(){lang=lang==='en'?'ml':'en';prefs.lang=lang;savePrefs();home();}
-function setTheme(id){prefs.theme=id;savePrefs();applyTheme(id);home();}
-function setTime(s){TIME=s;prefs.time=s;savePrefs();home();}
+function setLang(l){lang=l;prefs.lang=l;savePrefs();settings();}
+function setTheme(id){prefs.theme=id;savePrefs();applyTheme(id);settings();}
+function setTime(s){TIME=s;prefs.time=s;savePrefs();settings();}
 
 /* ===== Game: endless questions, timer, streak bonus, high score ===== */
 var view=document.getElementById('view');
@@ -279,13 +286,22 @@ function home(){
   var title;
   if(lang==='en'){title='Number Quiz'.split('').map(function(c,i){return c===' '?' ':'<span style="color:'+cols[i%6]+'">'+c+'</span>';}).join('');}
   else{title=T('title').split(' ').map(function(w,i){return '<span style="color:'+cols[i*2%6]+'">'+w+'</span>';}).join(' ');}
+  view.innerHTML='<button class="gear" onclick="settings()" aria-label="Settings">⚙️</button>'+
+    '<div class="big float">🧮</div><h1>'+title+'</h1><div class="lvl">'+levelOf()+'</div><p>'+T('pick')+'</p>'+
+    modeBtn('add','➕')+modeBtn('sub','➖')+modeBtn('mul','✖️')+modeBtn('div','➗')+modeBtn('mix','⚡');
+}
+function settings(){
+  stopTimer();
   var pills=[15,30,60].map(function(s){return '<button class="pill'+(s===TIME?' on':'')+'" onclick="setTime('+s+')">'+s+'</button>';}).join('');
   var themeBtns=THEMES.map(function(t){return '<button class="th'+(t.id===prefs.theme?' on':'')+'" onclick="setTheme(\''+t.id+'\')">'+t.icon+'</button>';}).join('');
-  view.innerHTML='<button class="lang" onclick="toggleLang()">'+(lang==='en'?'മലയാളം':'EN')+'</button>'+
-    '<div class="big float">🧮</div><h1>'+title+'</h1><div class="lvl">'+levelOf()+'</div><p>'+T('pick')+'</p>'+
-    '<div class="pills"><span>⏱ '+T('timer')+'</span>'+pills+'</div>'+
-    '<div class="pills"><span>🎨 '+T('theme')+'</span></div><div class="themes">'+themeBtns+'</div>'+
-    modeBtn('add','➕')+modeBtn('sub','➖')+modeBtn('mul','✖️')+modeBtn('div','➗')+modeBtn('mix','⚡');
+  view.innerHTML='<div class="top"><button class="back" onclick="home()">'+T('back')+'</button><span>⚙️ '+T('settings')+'</span><span style="width:60px"></span></div>'+
+    '<div class="sec"><h3>🌐 '+T('language')+'</h3><div class="pills">'+
+      '<button class="pill'+(lang==='en'?' on':'')+'" onclick="setLang(\'en\')">English</button>'+
+      '<button class="pill'+(lang==='ml'?' on':'')+'" onclick="setLang(\'ml\')">മലയാളം</button></div></div>'+
+    '<div class="sec"><h3>⏱ '+T('timer')+'</h3><div class="pills">'+pills+'</div></div>'+
+    '<div class="sec"><h3>🎨 '+T('theme')+'</h3><div class="themes">'+themeBtns+'</div></div>'+
+    '<div class="sec"><h3>🎵 '+T('music')+' <span id="mv">'+prefs.musicVol+'%</span></h3><input type="range" min="0" max="100" step="5" value="'+prefs.musicVol+'" oninput="setMusicVol(this.value)"></div>'+
+    '<div class="sec"><h3>🔔 '+T('effects')+' <span id="sv">'+prefs.sfxVol+'%</span></h3><input type="range" min="0" max="100" step="5" value="'+prefs.sfxVol+'" oninput="setSfxVol(this.value)" onchange="sfx(true)"></div>';
 }
 function start(m){initAudio();mode=m;score=0;streak=0;used={};usedCount=0;next();}
 
